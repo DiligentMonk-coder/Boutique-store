@@ -1,0 +1,602 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+
+// =========================
+// SIMPLE, SINGLE-FILE STORE
+// - Tailwind for styling (no imports needed in this environment)
+// - Works entirely client-side (no backend)
+// - Features:
+//   • Add/manage unique inventory (admin panel w/ passcode)
+//   • Search, filter, sort
+//   • Product grid with images
+//   • Cart with checkout form
+//   • "Buy" creates an email draft to you with order details
+//   • Marks 1-of-1 items as SOLD and removes from storefront
+// - Replace OWNER_EMAIL and ADMIN_PASS below
+// =========================
+
+const OWNER_EMAIL = "christophercruzdiaz1@gmail.com"; // <-- change to your email
+const ADMIN_PASS = "Tokio0126!"; // <-- change to your own passcode
+
+const currency = (n) => `$${n.toFixed(2)}`;
+
+const defaultItems = [
+  {
+    id: crypto.randomUUID(),
+    title: "Upcycled Denim Jacket — Hand-Painted Flamingo",
+    price: 85,
+    size: "M",
+    category: "Outerwear",
+    color: "Blue",
+    tags: ["one-of-one", "hand-painted", "upcycled"],
+    qty: 1,
+    images: [
+      "https://images.unsplash.com/photo-1548883354-7622d3f76e49?q=80&w=1200&auto=format&fit=crop",
+    ],
+    desc: "Unique hand-painted flamingo motif on vintage denim. Medium fit.",
+    createdAt: Date.now() - 1000 * 60 * 60 * 36,
+    sold: false,
+  },
+  {
+    id: crypto.randomUUID(),
+    title: "Linen Beach Dress — Driftwood",
+    price: 58,
+    size: "S",
+    category: "Dresses",
+    color: "Sand",
+    tags: ["summer", "linen", "coastal"],
+    qty: 1,
+    images: [
+      "https://images.unsplash.com/photo-1520975940208-b72e6a1e7c54?q=80&w=1200&auto=format&fit=crop",
+    ],
+    desc: "Lightweight linen, adjustable straps, perfect for NSB sunsets.",
+    createdAt: Date.now() - 1000 * 60 * 60 * 18,
+    sold: false,
+  },
+  {
+    id: crypto.randomUUID(),
+    title: "Statement Crop Tee — Citrus Pop",
+    price: 24,
+    size: "L",
+    category: "Tops",
+    color: "Orange",
+    tags: ["graphic", "streetwear"],
+    qty: 1,
+    images: [
+      "https://images.unsplash.com/photo-1503342217505-b0a15cf70489?q=80&w=1200&auto=format&fit=crop",
+    ],
+    desc: "Bold citrus graphic, soft cotton. Pair with high-waist denim.",
+    createdAt: Date.now() - 1000 * 60 * 60 * 6,
+    sold: false,
+  },
+];
+
+function useLocalStorage(key, initialValue) {
+  const [value, setValue] = useState(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : initialValue;
+    } catch {
+      return initialValue;
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem(key, JSON.stringify(value));
+  }, [key, value]);
+  return [value, setValue];
+}
+
+function Badge({ children }) {
+  return (
+    <span className="px-2 py-1 rounded-full text-xs border border-neutral-300">{children}</span>
+  );
+}
+
+function Header({ cartCount, onOpenCart }) {
+  return (
+    <header className="sticky top-0 z-30 backdrop-blur bg-white/70 border-b">
+      <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-2xl bg-black text-white grid place-items-center font-bold">FB</div>
+          <div>
+            <h1 className="text-xl font-semibold leading-tight">Florida Boutique</h1>
+            <p className="text-xs text-neutral-500 -mt-1">Unique pieces · One-of-one</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <a href="#catalog" className="text-sm underline">Shop</a>
+          <button onClick={onOpenCart} className="relative px-3 py-1.5 rounded-xl border shadow-sm text-sm">
+            Cart
+            <span className="ml-2 inline-flex items-center justify-center w-6 h-6 text-xs rounded-full border">{cartCount}</span>
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function Filters({ q, setQ, category, setCategory, size, setSize, sort, setSort, colors, categories, sizes }) {
+  return (
+    <div className="grid md:grid-cols-4 gap-3 items-end">
+      <div className="md:col-span-2">
+        <label className="text-xs text-neutral-600">Search</label>
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search by title, tags, color…"
+          className="w-full border rounded-xl px-3 py-2"
+        />
+      </div>
+      <div>
+        <label className="text-xs text-neutral-600">Category</label>
+        <select value={category} onChange={(e) => setCategory(e.target.value)} className="w-full border rounded-xl px-3 py-2">
+          <option value="">All</option>
+          {categories.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="text-xs text-neutral-600">Size</label>
+        <select value={size} onChange={(e) => setSize(e.target.value)} className="w-full border rounded-xl px-3 py-2">
+          <option value="">All</option>
+          {sizes.map((s) => (
+            <option key={s} value={s}>{s}</option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="text-xs text-neutral-600">Sort by</label>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} className="w-full border rounded-xl px-3 py-2">
+          <option value="new">Newest</option>
+          <option value="low">Price: Low to High</option>
+          <option value="high">Price: High to Low</option>
+          <option value="az">Title A–Z</option>
+        </select>
+      </div>
+    </div>
+  );
+}
+
+function ProductCard({ item, add }) {
+  return (
+    <div className="rounded-2xl border shadow-sm overflow-hidden group bg-white">
+      <div className="aspect-square overflow-hidden bg-neutral-100">
+        <img src={item.images?.[0]} alt={item.title} className="w-full h-full object-cover group-hover:scale-105 transition" />
+      </div>
+      <div className="p-3 space-y-2">
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="font-medium leading-snug">{item.title}</h3>
+          <div className="text-sm font-semibold whitespace-nowrap">{currency(item.price)}</div>
+        </div>
+        <p className="text-sm text-neutral-600 line-clamp-2">{item.desc}</p>
+        <div className="flex flex-wrap gap-2 text-neutral-600 text-xs">
+          <Badge>{item.category}</Badge>
+          <Badge>Size {item.size}</Badge>
+          {item.tags?.slice(0, 2).map((t) => (
+            <Badge key={t}>{t}</Badge>
+          ))}
+        </div>
+        <div className="flex items-center justify-between pt-1">
+          <span className={`text-xs ${item.sold ? "text-red-600" : "text-green-700"}`}>{item.sold ? "SOLD" : "Available"}</span>
+          <button
+            disabled={item.sold || item.qty < 1}
+            onClick={() => add(item)}
+            className="px-3 py-1.5 rounded-xl border shadow-sm text-sm disabled:opacity-50"
+          >
+            {item.sold ? "Unavailable" : "Add to cart"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Drawer({ open, onClose, children, title }) {
+  return (
+    <div className={`fixed inset-0 z-40 ${open ? "" : "pointer-events-none"}`}>
+      <div
+        className={`absolute inset-0 bg-black/40 transition-opacity ${open ? "opacity-100" : "opacity-0"}`}
+        onClick={onClose}
+      />
+      <div
+        className={`absolute right-0 top-0 h-full w-full max-w-md bg-white shadow-xl transition-transform rounded-l-2xl ${open ? "translate-x-0" : "translate-x-full"}`}
+      >
+        <div className="p-4 border-b flex items-center justify-between">
+          <h3 className="font-semibold">{title}</h3>
+          <button onClick={onClose} className="px-2 py-1 rounded-lg border text-sm">Close</button>
+        </div>
+        <div className="p-4 overflow-y-auto h-[calc(100%-56px)]">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function Cart({ items, remove, setOpenCheckout, subtotal }) {
+  return (
+    <div className="space-y-4">
+      {items.length === 0 ? (
+        <p className="text-sm text-neutral-600">Your cart is empty.</p>
+      ) : (
+        <>
+          <ul className="space-y-3">
+            {items.map((ci) => (
+              <li key={ci.cartId} className="flex gap-3 items-center">
+                <img src={ci.images?.[0]} alt={ci.title} className="w-16 h-16 object-cover rounded-xl border" />
+                <div className="flex-1">
+                  <div className="flex items-center justify-between">
+                    <div className="font-medium text-sm">{ci.title}</div>
+                    <div className="text-sm">{currency(ci.price)}</div>
+                  </div>
+                  <div className="text-xs text-neutral-600">Size {ci.size} · {ci.category}</div>
+                </div>
+                <button onClick={() => remove(ci.cartId)} className="px-2 py-1 rounded-lg border text-xs">Remove</button>
+              </li>
+            ))}
+          </ul>
+          <div className="border-t pt-3 flex items-center justify-between">
+            <span className="text-sm">Subtotal</span>
+            <span className="font-semibold">{currency(subtotal)}</span>
+          </div>
+          <button onClick={() => setOpenCheckout(true)} className="w-full py-2 rounded-xl border shadow-sm">Checkout</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Checkout({ cartItems, onConfirm }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [address, setAddress] = useState("");
+  const [note, setNote] = useState("");
+  const shipping = 6.0; // flat rate; edit as needed
+  const subtotal = cartItems.reduce((s, i) => s + i.price, 0);
+  const taxRate = 0.065; // example tax; adjust per your locale
+  const tax = subtotal * taxRate;
+  const total = subtotal + tax + (cartItems.length > 0 ? shipping : 0);
+
+  const valid = name && email && address && cartItems.length > 0;
+
+  const handlePlace = () => {
+    if (!valid) return;
+    const orderId = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const payload = {
+      orderId,
+      name,
+      email,
+      address,
+      note,
+      items: cartItems.map(({ id, title, price, size, category }) => ({ id, title, price, size, category })),
+      totals: { subtotal, tax, shipping, total },
+      placedAt: new Date().toISOString(),
+    };
+
+    // Create a mailto to notify the shop owner
+    const body = encodeURIComponent(
+      `New Order ${orderId}\n\n` +
+      `Customer: ${name}\nEmail: ${email}\nAddress: ${address}\nNote: ${note || "(none)"}\n\n` +
+      `Items:\n` +
+      payload.items.map((it) => `- ${it.title} (Size ${it.size}) — ${currency(it.price)}`).join("\n") +
+      `\n\nSubtotal: ${currency(subtotal)}\nTax: ${currency(tax)}\nShipping: ${currency(shipping)}\nTotal: ${currency(total)}\n\n` +
+      `Order JSON (for records):\n${JSON.stringify(payload, null, 2)}`
+    );
+
+    const mail = `mailto:${OWNER_EMAIL}?subject=${encodeURIComponent("New order #" + orderId)}&body=${body}`;
+    window.open(mail, "_blank");
+
+    onConfirm(payload);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3">
+        <div>
+          <label className="text-xs text-neutral-600">Full name</label>
+          <input className="w-full border rounded-xl px-3 py-2" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div>
+          <label className="text-xs text-neutral-600">Email</label>
+          <input type="email" className="w-full border rounded-xl px-3 py-2" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </div>
+        <div>
+          <label className="text-xs text-neutral-600">Shipping address</label>
+          <textarea className="w-full border rounded-xl px-3 py-2" value={address} onChange={(e) => setAddress(e.target.value)} />
+        </div>
+        <div>
+          <label className="text-xs text-neutral-600">Note (optional)</label>
+          <textarea className="w-full border rounded-xl px-3 py-2" value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+      </div>
+      <div className="border rounded-2xl p-3 bg-neutral-50">
+        <div className="font-medium mb-2">Order summary</div>
+        <ul className="space-y-1 text-sm">
+          {cartItems.map((it) => (
+            <li key={it.cartId} className="flex justify-between"><span>{it.title}</span><span>{currency(it.price)}</span></li>
+          ))}
+        </ul>
+        <div className="mt-3 space-y-1 text-sm">
+          <div className="flex justify-between"><span>Subtotal</span><span>{currency(subtotal)}</span></div>
+          <div className="flex justify-between"><span>Tax</span><span>{currency(tax)}</span></div>
+          {cartItems.length > 0 && (
+            <div className="flex justify-between"><span>Shipping</span><span>{currency(shipping)}</span></div>
+          )}
+          <div className="flex justify-between font-semibold border-t pt-2"><span>Total</span><span>{currency(total)}</span></div>
+        </div>
+      </div>
+      <button disabled={!valid} onClick={handlePlace} className="w-full py-2 rounded-xl border shadow-sm disabled:opacity-50">
+        Place order
+      </button>
+      <p className="text-xs text-neutral-500">Tip: Replace OWNER_EMAIL in code to receive orders. For real payments, connect Stripe Payment Links or PayPal Checkout later.</p>
+    </div>
+  );
+}
+
+function AdminPanel({ items, setItems }) {
+  const [auth, setAuth] = useState(false);
+  const [pass, setPass] = useState("");
+  const [draft, setDraft] = useState({ title: "", price: "", size: "", category: "", color: "", tags: "", qty: 1, images: "", desc: "" });
+
+  const submit = () => {
+    const price = Number(draft.price || 0);
+    const qty = Number(draft.qty || 1);
+    if (!draft.title || price <= 0 || !draft.size || !draft.category) return;
+    const item = {
+      id: crypto.randomUUID(),
+      title: draft.title.trim(),
+      price,
+      size: draft.size.trim(),
+      category: draft.category.trim(),
+      color: draft.color.trim(),
+      tags: draft.tags
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean),
+      qty,
+      images: draft.images
+        .split(",")
+        .map((u) => u.trim())
+        .filter(Boolean),
+      desc: draft.desc.trim(),
+      createdAt: Date.now(),
+      sold: false,
+    };
+    setItems([item, ...items]);
+    setDraft({ title: "", price: "", size: "", category: "", color: "", tags: "", qty: 1, images: "", desc: "" });
+  };
+
+  const markSold = (id) => {
+    setItems(items.map((it) => (it.id === id ? { ...it, sold: true, qty: 0 } : it)));
+  };
+
+  const remove = (id) => setItems(items.filter((it) => it.id !== id));
+
+  return (
+    <div className="border rounded-2xl p-4">
+      {!auth ? (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 text-sm">
+            <input
+              type="password"
+              placeholder="Admin passcode"
+              value={pass}
+              onChange={(e) => setPass(e.target.value)}
+              className="border rounded-xl px-3 py-2"
+            />
+            <button onClick={() => setAuth(pass === ADMIN_PASS)} className="px-3 py-2 rounded-xl border">Enter</button>
+            <span className="text-xs text-neutral-500">(Demo pass: {ADMIN_PASS})</span>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <div className="grid md:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-neutral-600">Title</label>
+              <input className="w-full border rounded-xl px-3 py-2" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+            </div>
+            <div>
+              <label className="text-xs text-neutral-600">Price (USD)</label>
+              <input type="number" className="w-full border rounded-xl px-3 py-2" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} />
+            </div>
+            <div>
+              <label className="text-xs text-neutral-600">Size</label>
+              <input className="w-full border rounded-xl px-3 py-2" value={draft.size} onChange={(e) => setDraft({ ...draft, size: e.target.value })} />
+            </div>
+            <div>
+              <label className="text-xs text-neutral-600">Category</label>
+              <input className="w-full border rounded-xl px-3 py-2" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} />
+            </div>
+            <div>
+              <label className="text-xs text-neutral-600">Color (optional)</label>
+              <input className="w-full border rounded-xl px-3 py-2" value={draft.color} onChange={(e) => setDraft({ ...draft, color: e.target.value })} />
+            </div>
+            <div>
+              <label className="text-xs text-neutral-600">Tags (comma-separated)</label>
+              <input className="w-full border rounded-xl px-3 py-2" value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
+            </div>
+            <div className="md:col-span-2">
+              <label className="text-xs text-neutral-600">Image URLs (comma-separated)</label>
+              <input className="w-full border rounded-xl px-3 py-2" value={draft.images} onChange={(e) => setDraft({ ...draft, images: e.target.value })} />
+            </div>
+            <div className="md:col-span-2">
+              <label className="text-xs text-neutral-600">Description</label>
+              <textarea className="w-full border rounded-xl px-3 py-2" value={draft.desc} onChange={(e) => setDraft({ ...draft, desc: e.target.value })} />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={submit} className="px-4 py-2 rounded-xl border shadow-sm">Add item</button>
+            <button onClick={() => setAuth(false)} className="px-3 py-2 rounded-xl border">Lock</button>
+          </div>
+
+          <div>
+            <h4 className="font-medium mb-2">Current inventory</h4>
+            <div className="grid md:grid-cols-2 gap-3">
+              {items.map((it) => (
+                <div key={it.id} className="border rounded-xl p-3 flex items-center gap-3">
+                  <img src={it.images?.[0]} className="w-16 h-16 object-cover rounded-lg border" />
+                  <div className="flex-1">
+                    <div className="font-medium text-sm">{it.title}</div>
+                    <div className="text-xs text-neutral-600">{currency(it.price)} · Size {it.size} · {it.category}</div>
+                    <div className="flex gap-2 mt-1">
+                      <Badge>{it.sold ? "SOLD" : "Available"}</Badge>
+                      {it.tags?.slice(0, 3).map((t) => (
+                        <Badge key={t}>{t}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <button onClick={() => markSold(it.id)} className="px-2 py-1 rounded-lg border text-xs">Mark sold</button>
+                    <button onClick={() => remove(it.id)} className="px-2 py-1 rounded-lg border text-xs">Remove</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  const [items, setItems] = useLocalStorage("fb_items", defaultItems);
+  const [cart, setCart] = useState([]);
+  const [q, setQ] = useState("");
+  const [category, setCategory] = useState("");
+  const [size, setSize] = useState("");
+  const [sort, setSort] = useState("new");
+  const [openCart, setOpenCart] = useState(false);
+  const [openCheckout, setOpenCheckout] = useState(false);
+
+  const categories = useMemo(() => Array.from(new Set(items.map((i) => i.category).filter(Boolean))).sort(), [items]);
+  const sizes = useMemo(() => Array.from(new Set(items.map((i) => i.size).filter(Boolean))).sort(), [items]);
+  const colors = useMemo(() => Array.from(new Set(items.map((i) => i.color).filter(Boolean))).sort(), [items]);
+
+  const visibleItems = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    let out = items.filter((i) => !i.sold && i.qty > 0);
+    if (needle) {
+      out = out.filter((i) =>
+        [i.title, i.color, i.category, ...(i.tags || [])]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle)
+      );
+    }
+    if (category) out = out.filter((i) => i.category === category);
+    if (size) out = out.filter((i) => i.size === size);
+    switch (sort) {
+      case "low":
+        out.sort((a, b) => a.price - b.price);
+        break;
+      case "high":
+        out.sort((a, b) => b.price - a.price);
+        break;
+      case "az":
+        out.sort((a, b) => a.title.localeCompare(b.title));
+        break;
+      default:
+        out.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    }
+    return out;
+  }, [items, q, category, size, sort]);
+
+  const addToCart = (item) => {
+    // one-of-one: only add once
+    if (cart.some((c) => c.id === item.id)) return;
+    setCart([...cart, { ...item, cartId: crypto.randomUUID() }]);
+    setOpenCart(true);
+  };
+
+  const removeFromCart = (cartId) => setCart(cart.filter((c) => c.cartId !== cartId));
+
+  const subtotal = cart.reduce((s, i) => s + i.price, 0);
+
+  const handleConfirmOrder = (payload) => {
+    // Mark items SOLD and clear cart
+    setItems((prev) => prev.map((it) => (payload.items.some((p) => p.id === it.id) ? { ...it, sold: true, qty: 0 } : it)));
+    setCart([]);
+    setOpenCheckout(false);
+    setOpenCart(false);
+    alert(`Order ${payload.orderId} placed! We'll email you shortly. Thank you!`);
+  };
+
+  return (
+    <div className="min-h-screen bg-neutral-50">
+      <Header cartCount={cart.length} onOpenCart={() => setOpenCart(true)} />
+
+      <main className="max-w-6xl mx-auto px-4 py-6 space-y-10">
+        {/* Hero */}
+        <section className="grid md:grid-cols-2 gap-6 items-center">
+          <div>
+            <h2 className="text-3xl md:text-4xl font-bold leading-tight">Handpicked, one-of-a-kind fashion</h2>
+            <p className="mt-2 text-neutral-600">New drops weekly • Ships from Florida • DM for custom requests</p>
+            <div className="mt-4 flex gap-2">
+              <a href="#catalog" className="px-4 py-2 rounded-xl border shadow-sm">Shop the collection</a>
+              <a href="#admin" className="px-4 py-2 rounded-xl border">Add new piece</a>
+            </div>
+          </div>
+          <div className="rounded-3xl overflow-hidden border shadow-sm">
+            <img
+              src="https://images.unsplash.com/photo-1505976378723-9726b54e9bb3?q=80&w=1600&auto=format&fit=crop"
+              alt="Unique clothing collage"
+              className="w-full h-full object-cover"
+            />
+          </div>
+        </section>
+
+        {/* Filters */}
+        <section id="catalog" className="space-y-4">
+          <div className="flex items-end justify-between">
+            <h3 className="text-xl font-semibold">Available now</h3>
+            <div className="text-sm text-neutral-500">{visibleItems.length} item{visibleItems.length !== 1 ? "s" : ""}</div>
+          </div>
+          <Filters
+            q={q}
+            setQ={setQ}
+            category={category}
+            setCategory={setCategory}
+            size={size}
+            setSize={setSize}
+            sort={sort}
+            setSort={setSort}
+            colors={colors}
+            categories={categories}
+            sizes={sizes}
+          />
+
+          {/* Grid */}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {visibleItems.map((item) => (
+              <ProductCard key={item.id} item={item} add={addToCart} />)
+            )}
+          </div>
+
+          {visibleItems.length === 0 && (
+            <div className="text-center py-10 text-neutral-500">No items match your search. Try clearing filters.</div>
+          )}
+        </section>
+
+        {/* Admin */}
+        <section id="admin" className="space-y-3">
+          <h3 className="text-xl font-semibold">Admin — Add/Manage Pieces</h3>
+          <AdminPanel items={items} setItems={setItems} />
+        </section>
+
+        {/* Footer */}
+        <footer className="py-10 text-center text-sm text-neutral-500">
+          © {new Date().getFullYear()} Florida Boutique · All unique, all you
+        </footer>
+      </main>
+
+      {/* Cart Drawer */}
+      <Drawer open={openCart} onClose={() => setOpenCart(false)} title="Your cart">
+        <Cart items={cart} remove={removeFromCart} setOpenCheckout={setOpenCheckout} subtotal={subtotal} />
+      </Drawer>
+
+      {/* Checkout Drawer */}
+      <Drawer open={openCheckout} onClose={() => setOpenCheckout(false)} title="Checkout">
+        <Checkout cartItems={cart} onConfirm={handleConfirmOrder} />
+      </Drawer>
+    </div>
+  );
+}
